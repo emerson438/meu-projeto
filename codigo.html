@@ -1,0 +1,301 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Cadastro de Fornecedor</title>
+  <style>
+    body { font-family: system-ui, Arial, sans-serif; margin: 24px; }
+    .header { display:flex; align-items:center; justify-content:space-between; margin-bottom: 16px; }
+    .card { max-width: 720px; border: 1px solid #ddd; border-radius: 12px; padding: 16px; }
+    .row { display: grid; grid-template-columns: 1fr; gap: 14px; }
+    label { display:block; font-weight: 600; margin-bottom: 6px; }
+    input, textarea { width: 100%; padding: 10px 12px; border-radius: 10px; border: 1px solid #ccc; }
+    textarea { min-height: 90px; resize: vertical; }
+    .field { position: relative; }
+    .error { margin-top: 6px; color: #b00020; font-size: 0.9rem; }
+    .invalid input, .invalid textarea { border-color: #b00020; outline-color: #b00020; }
+    .actions { display:flex; gap: 10px; margin-top: 12px; }
+    button { padding: 10px 14px; border-radius: 10px; border: 1px solid #111; background: #111; color:#fff; cursor:pointer; }
+    button.secondary { background: #fff; color:#111; }
+    .toast { margin-top: 14px; padding: 10px 12px; border-radius: 10px; border: 1px solid #ddd; }
+    .toast.success { border-color: #1b8f3a; color: #1b8f3a; }
+    .toast.error { border-color: #b00020; color: #b00020; }
+    .hint { color:#666; font-size: 0.9rem; margin-top: 4px; }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <h1>Cadastro de Fornecedor</h1>
+    <button class="secondary" id="btnVoltar" type="button">Voltar</button>
+  </div>
+
+  <div class="card">
+    <form id="supplierForm" novalidate>
+      <div class="row">
+
+        <div class="field" data-field="companyName">
+          <label for="companyName">Nome da Empresa <span aria-hidden="true">*</span></label>
+          <input id="companyName" name="companyName" type="text" placeholder="Insira o nome da empresa" />
+          <div class="error" aria-live="polite"></div>
+        </div>
+
+        <div class="field" data-field="cnpj">
+          <label for="cnpj">CNPJ <span aria-hidden="true">*</span></label>
+          <input id="cnpj" name="cnpj" type="text" inputmode="numeric" placeholder="00.000.000/0000-00" maxlength="18" />
+          <div class="hint">Digite apenas números (a máscara é aplicada automaticamente).</div>
+          <div class="error" aria-live="polite"></div>
+        </div>
+
+        <div class="field" data-field="address">
+          <label for="address">Endereço <span aria-hidden="true">*</span></label>
+          <textarea id="address" name="address" placeholder="Insira o endereço completo da empresa"></textarea>
+          <div class="error" aria-live="polite"></div>
+        </div>
+
+        <div class="field" data-field="phone">
+          <label for="phone">Telefone <span aria-hidden="true">*</span></label>
+          <input id="phone" name="phone" type="text" inputmode="numeric" placeholder="(00) 0000-0000" maxlength="15" />
+          <div class="hint">Suporta 10 ou 11 dígitos (fixo/celular).</div>
+          <div class="error" aria-live="polite"></div>
+        </div>
+
+        <div class="field" data-field="email">
+          <label for="email">E-mail <span aria-hidden="true">*</span></label>
+          <input id="email" name="email" type="email" placeholder="exemplo@fornecedor.com" />
+          <div class="error" aria-live="polite"></div>
+        </div>
+
+        <div class="field" data-field="mainContact">
+          <label for="mainContact">Contato Principal <span aria-hidden="true">*</span></label>
+          <input id="mainContact" name="mainContact" type="text" placeholder="Nome do contato principal" />
+          <div class="error" aria-live="polite"></div>
+        </div>
+
+      </div>
+
+      <div class="actions">
+        <button id="btnCadastrar" type="submit">Cadastrar</button>
+        <button class="secondary" id="btnLimpar" type="button">Limpar</button>
+      </div>
+
+      <div id="toast" class="toast" style="display:none" role="status" aria-live="polite"></div>
+    </form>
+  </div>
+
+  <script>
+    /*****************************************************************
+     * "Banco" em memória (simula fornecedores já cadastrados)
+     * - Use o CNPJ normalizado (somente dígitos) como chave
+     *****************************************************************/
+    const suppliersByCnpj = new Map();
+
+    // Para testar o cenário 2, descomente:
+    // suppliersByCnpj.set("12345678000199", {
+    //   companyName: "Fornecedor Existente",
+    //   cnpj: "12.345.678/0001-99",
+    //   address: "Rua X, 123",
+    //   phone: "(11) 1111-1111",
+    //   email: "existente@fornecedor.com",
+    //   mainContact: "Fulano"
+    // });
+
+    /*****************************************************************
+     * Utilitários
+     *****************************************************************/
+    const onlyDigits = (v) => (v || "").replace(/\D/g, "");
+
+    function showToast(message, type) {
+      const toast = document.getElementById("toast");
+      toast.textContent = message;
+      toast.className = `toast ${type}`;
+      toast.style.display = "block";
+    }
+
+    function clearToast() {
+      const toast = document.getElementById("toast");
+      toast.style.display = "none";
+      toast.textContent = "";
+      toast.className = "toast";
+    }
+
+    function setFieldError(fieldName, message) {
+      const wrapper = document.querySelector(`.field[data-field="${fieldName}"]`);
+      const errorEl = wrapper.querySelector(".error");
+      if (message) {
+        wrapper.classList.add("invalid");
+        errorEl.textContent = message;
+      } else {
+        wrapper.classList.remove("invalid");
+        errorEl.textContent = "";
+      }
+    }
+
+    function clearAllErrors() {
+      ["companyName","cnpj","address","phone","email","mainContact"].forEach(f => setFieldError(f, ""));
+    }
+
+    /*****************************************************************
+     * Máscaras (simples, sem libs)
+     *****************************************************************/
+    function maskCNPJ(value) {
+      const d = onlyDigits(value).slice(0, 14);
+      // 00.000.000/0000-00
+      const p1 = d.slice(0, 2);
+      const p2 = d.slice(2, 5);
+      const p3 = d.slice(5, 8);
+      const p4 = d.slice(8, 12);
+      const p5 = d.slice(12, 14);
+
+      let out = "";
+      if (p1) out += p1;
+      if (p2) out += "." + p2;
+      if (p3) out += "." + p3;
+      if (p4) out += "/" + p4;
+      if (p5) out += "-" + p5;
+      return out;
+    }
+
+    function maskPhone(value) {
+      const d = onlyDigits(value).slice(0, 11);
+      // 10 dígitos: (00) 0000-0000
+      // 11 dígitos: (00) 00000-0000
+      const ddd = d.slice(0, 2);
+      const part1 = d.length <= 10 ? d.slice(2, 6) : d.slice(2, 7);
+      const part2 = d.length <= 10 ? d.slice(6, 10) : d.slice(7, 11);
+
+      let out = "";
+      if (ddd) out += `(${ddd})`;
+      if (part1) out += ` ${part1}`;
+      if (part2) out += `-${part2}`;
+      return out.trim();
+    }
+
+    /*****************************************************************
+     * Validações
+     *****************************************************************/
+    function isValidEmail(email) {
+      // validação prática (não “perfeita”, mas suficiente pra UI)
+      return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
+    }
+
+    function isValidPhone(phone) {
+      const d = onlyDigits(phone);
+      return d.length === 10 || d.length === 11;
+    }
+
+    // Validação real de CNPJ (dígitos verificadores)
+    function isValidCNPJ(cnpj) {
+      const c = onlyDigits(cnpj);
+      if (c.length !== 14) return false;
+      if (/^(\d)\1{13}$/.test(c)) return false;
+
+      const calcDigit = (base, factors) => {
+        let sum = 0;
+        for (let i = 0; i < factors.length; i++) {
+          sum += parseInt(base[i], 10) * factors[i];
+        }
+        const mod = sum % 11;
+        return mod < 2 ? 0 : 11 - mod;
+      };
+
+      const base12 = c.slice(0, 12);
+      const d1 = calcDigit(base12, [5,4,3,2,9,8,7,6,5,4,3,2]);
+      const base13 = base12 + String(d1);
+      const d2 = calcDigit(base13, [6,5,4,3,2,9,8,7,6,5,4,3,2]);
+
+      return c === base12 + String(d1) + String(d2);
+    }
+
+    function validateForm(data) {
+      const errors = {};
+
+      if (!data.companyName.trim()) errors.companyName = "Nome da empresa é obrigatório.";
+      if (!data.cnpj.trim()) errors.cnpj = "CNPJ é obrigatório.";
+      else if (!isValidCNPJ(data.cnpj)) errors.cnpj = "CNPJ inválido.";
+
+      if (!data.address.trim()) errors.address = "Endereço é obrigatório.";
+
+      if (!data.phone.trim()) errors.phone = "Telefone é obrigatório.";
+      else if (!isValidPhone(data.phone)) errors.phone = "Telefone inválido.";
+
+      if (!data.email.trim()) errors.email = "E-mail é obrigatório.";
+      else if (!isValidEmail(data.email)) errors.email = "E-mail inválido.";
+
+      if (!data.mainContact.trim()) errors.mainContact = "Contato principal é obrigatório.";
+
+      return errors;
+    }
+
+    /*****************************************************************
+     * Comportamento do BDD (os 3 cenários)
+     *****************************************************************/
+    const form = document.getElementById("supplierForm");
+    const cnpjInput = document.getElementById("cnpj");
+    const phoneInput = document.getElementById("phone");
+    const btnLimpar = document.getElementById("btnLimpar");
+
+    cnpjInput.addEventListener("input", (e) => {
+      const caretStart = e.target.selectionStart;
+      e.target.value = maskCNPJ(e.target.value);
+      // (simples) não tenta preservar caret com precisão; suficiente pra exemplo
+      e.target.selectionStart = e.target.selectionEnd = Math.min(e.target.value.length, caretStart);
+    });
+
+    phoneInput.addEventListener("input", (e) => {
+      const caretStart = e.target.selectionStart;
+      e.target.value = maskPhone(e.target.value);
+      e.target.selectionStart = e.target.selectionEnd = Math.min(e.target.value.length, caretStart);
+    });
+
+    btnLimpar.addEventListener("click", () => {
+      form.reset();
+      clearAllErrors();
+      clearToast();
+    });
+
+    form.addEventListener("submit", (e) => {
+      e.preventDefault();
+      clearToast();
+      clearAllErrors();
+
+      // Dado que estou na página de cadastro de fornecedores...
+      const data = {
+        companyName: document.getElementById("companyName").value,
+        cnpj: document.getElementById("cnpj").value,
+        address: document.getElementById("address").value,
+        phone: document.getElementById("phone").value,
+        email: document.getElementById("email").value,
+        mainContact: document.getElementById("mainContact").value
+      };
+
+      // Cenário 3: informações inválidas / obrigatórios em branco
+      const errors = validateForm(data);
+      if (Object.keys(errors).length > 0) {
+        Object.entries(errors).forEach(([field, msg]) => setFieldError(field, msg));
+        showToast("Não foi possível cadastrar. Verifique os campos destacados.", "error");
+        return;
+      }
+
+      // Cenário 2: CNPJ já existente
+      const cnpjKey = onlyDigits(data.cnpj);
+      if (suppliersByCnpj.has(cnpjKey)) {
+        setFieldError("cnpj", "Fornecedor com esse CNPJ já está cadastrado!");
+        showToast("Fornecedor com esse CNPJ já está cadastrado!", "error");
+        return;
+      }
+
+      // Cenário 1: cadastra com sucesso
+      suppliersByCnpj.set(cnpjKey, { ...data });
+
+      showToast("Fornecedor cadastrado com sucesso!", "success");
+      form.reset();
+    });
+
+    document.getElementById("btnVoltar").addEventListener("click", () => {
+      // Aqui você poderia fazer history.back() ou fechar modal
+      alert("Ação de voltar/fechar (exemplo).");
+    });
+  </script>
+</body>
+</html>
